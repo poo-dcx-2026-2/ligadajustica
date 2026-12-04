@@ -1,0 +1,212 @@
+package br.ufpb.dcx.poo.biblioteca;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.List;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+import br.ufpb.dcx.poo.biblioteca.contrato.Biblioteca;
+import br.ufpb.dcx.poo.biblioteca.contrato.ItemView;
+import br.ufpb.dcx.poo.biblioteca.contrato.StatusExemplar;
+import br.ufpb.dcx.poo.biblioteca.contrato.excecoes.BibliotecaException;
+import br.ufpb.dcx.poo.biblioteca.contrato.excecoes.DadosInvalidosException;
+import br.ufpb.dcx.poo.biblioteca.contrato.excecoes.RecursoDuplicadoException;
+import br.ufpb.dcx.poo.biblioteca.contrato.excecoes.RecursoNaoEncontradoException;
+
+/**
+ * Testes públicos do acervo.
+ *
+ * <p>Os testes cobrem o contrato implementado na Entrega 1 e alguns casos de
+ * regressão. Eles são um piso, não um teto.</p>
+ *
+ * <p>Estes testes são um piso, não um teto. A avaliação considera a suíte que
+ * <em>você</em> escreve — cenários, casos-limite e regras de negócio que estes aqui
+ * não cobrem.</p>
+ */
+class AcervoTest {
+
+    private Biblioteca biblioteca;
+
+    @BeforeEach
+    void criarBibliotecaVazia() {
+        biblioteca = Fabrica.novaBiblioteca();
+    }
+
+    @Test
+    @DisplayName("um item cadastrado pode ser recuperado pelo código")
+    void cadastrarEBuscar() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "Java Efetivo", "Bloch", "livro", 2019);
+
+        ItemView item = biblioteca.acervo().buscarItem("L1");
+
+        assertEquals("L1", item.codigo());
+        assertEquals("Java Efetivo", item.titulo());
+        assertEquals("Bloch", item.autoria());
+        assertEquals(2019, item.ano());
+    }
+
+    @Test
+    @DisplayName("item novo começa sem exemplares")
+    void itemNovoNaoTemExemplares() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "Java Efetivo", "Bloch", "livro", 2019);
+
+        ItemView item = biblioteca.acervo().buscarItem("L1");
+
+        assertEquals(0, item.totalDeExemplares());
+        assertEquals(0, item.exemplaresDisponiveis());
+    }
+
+    @Test
+    @DisplayName("código repetido é recusado")
+    void codigoDuplicado() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "Java Efetivo", "Bloch", "livro", 2019);
+
+        assertThrows(RecursoDuplicadoException.class,
+                () -> biblioteca.acervo().cadastrarItem("L1", "Outro", "Outra", "livro", 2020));
+        assertEquals(1, biblioteca.acervo().listarItens().size());
+    }
+
+    @Test
+    @DisplayName("buscar item inexistente lança RecursoNaoEncontradoException")
+    void buscarInexistente() {
+        assertThrows(RecursoNaoEncontradoException.class,
+                () -> biblioteca.acervo().buscarItem("NAO-EXISTE"));
+    }
+
+    @Test
+    @DisplayName("código em branco é entrada inválida, não regra de negócio")
+    void codigoEmBranco() {
+        assertThrows(DadosInvalidosException.class,
+                () -> biblioteca.acervo().cadastrarItem("  ", "Título", "Autoria", "livro", 2019));
+    }
+
+    @Test
+    @DisplayName("listar devolve os itens ordenados por título")
+    void listarOrdenado() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "zebra", "Fowler", "livro", 2004);
+        biblioteca.acervo().cadastrarItem("L2", "Abacate", "Martin", "livro", 2009);
+        biblioteca.acervo().cadastrarItem("L3", "manga", "Bloch", "livro", 2019);
+
+        List<ItemView> itens = biblioteca.acervo().listarItens();
+
+        assertEquals(3, itens.size());
+        assertEquals("Abacate", itens.get(0).titulo());
+        assertEquals("manga", itens.get(1).titulo());
+        assertEquals("zebra", itens.get(2).titulo());
+    }
+
+    @Test
+    @DisplayName("acervo vazio devolve lista vazia, não null")
+    void acervoVazio() {
+        assertEquals(List.of(), biblioteca.acervo().listarItens());
+    }
+
+    @Test
+    @DisplayName("a busca compara códigos pelo valor do texto")
+    void codigoComMesmoValorEmOutraInstancia() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "Java Efetivo", "Bloch", "livro", 2019);
+
+        assertEquals("L1", biblioteca.acervo().buscarItem(new String("L1")).codigo());
+    }
+
+    @Test
+    @DisplayName("cadastro inválido não deixa item parcialmente gravado")
+    void tituloEmBrancoNaoDeixaResiduo() throws BibliotecaException {
+        assertThrows(DadosInvalidosException.class,
+                () -> biblioteca.acervo().cadastrarItem("L1", "  ", "Bloch", "livro", 2019));
+
+        assertEquals(0, biblioteca.acervo().listarItens().size());
+    }
+
+    @Test
+    @DisplayName("a lista de itens devolvida não expõe o estado interno")
+    void listaDeItensEhDefensiva() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "Java Efetivo", "Bloch", "livro", 2019);
+
+        List<ItemView> resultado = biblioteca.acervo().listarItens();
+        resultado.clear();
+
+        assertEquals(1, biblioteca.acervo().listarItens().size());
+    }
+
+    // ------------------------------------------------------------------
+    // Cenários centrais da implementação de itens e exemplares.
+    // ------------------------------------------------------------------
+
+    @Test
+    @DisplayName("exemplar adicionado entra como DISPONIVEL e conta no item")
+    void adicionarExemplar() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "Java Efetivo", "Bloch", "livro", 2019);
+        biblioteca.acervo().adicionarExemplar("L1", "T-002");
+        biblioteca.acervo().adicionarExemplar("L1", "T-001");
+
+        ItemView item = biblioteca.acervo().buscarItem("L1");
+        assertEquals(2, item.totalDeExemplares());
+        assertEquals(2, item.exemplaresDisponiveis());
+
+        assertEquals(StatusExemplar.DISPONIVEL,
+                biblioteca.acervo().listarExemplares("L1").get(0).status());
+    }
+
+    @Test
+    @DisplayName("tombo inválido não deixa exemplar parcialmente cadastrado")
+    void tomboEmBrancoNaoDeixaResiduo() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "Java Efetivo", "Bloch", "livro", 2019);
+
+        assertThrows(DadosInvalidosException.class,
+                () -> biblioteca.acervo().adicionarExemplar("L1", "  "));
+        assertEquals(0, biblioteca.acervo().buscarItem("L1").totalDeExemplares());
+    }
+
+    @Test
+    @DisplayName("a lista de exemplares devolvida é independente do acervo")
+    void listaDeExemplaresEhDefensiva() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "Java Efetivo", "Bloch", "livro", 2019);
+        biblioteca.acervo().adicionarExemplar("L1", "T-001");
+
+        biblioteca.acervo().listarExemplares("L1").clear();
+
+        assertEquals(1, biblioteca.acervo().listarExemplares("L1").size());
+    }
+
+    @Test
+    @DisplayName("tombo é único no acervo inteiro, não apenas dentro do item")
+    void tomboDuplicadoEntreItensDiferentes() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "Java Efetivo", "Bloch", "livro", 2019);
+        biblioteca.acervo().cadastrarItem("L2", "Refatoração", "Fowler", "livro", 2004);
+        biblioteca.acervo().adicionarExemplar("L1", "T-001");
+
+        assertThrows(RecursoDuplicadoException.class,
+                () -> biblioteca.acervo().adicionarExemplar("L2", "T-001"));
+        assertEquals(0, biblioteca.acervo().buscarItem("L2").totalDeExemplares());
+    }
+
+    @Test
+    @DisplayName("não se adiciona exemplar a item que não existe")
+    void exemplarDeItemInexistente() {
+        assertThrows(RecursoNaoEncontradoException.class,
+                () -> biblioteca.acervo().adicionarExemplar("NAO-EXISTE", "T-001"));
+        assertThrows(RecursoNaoEncontradoException.class,
+                () -> biblioteca.acervo().listarExemplares("NAO-EXISTE"));
+    }
+
+    @Test
+    @DisplayName("busca por título ignora maiúsculas e aceita trecho")
+    void buscarPorTitulo() throws BibliotecaException {
+        biblioteca.acervo().cadastrarItem("L1", "Java Efetivo", "Bloch", "livro", 2019);
+        biblioteca.acervo().cadastrarItem("L2", "Refatoração", "Fowler", "livro", 2004);
+
+        assertEquals(1, biblioteca.acervo().buscarPorTitulo("efetivo").size());
+        assertEquals(1, biblioteca.acervo().buscarPorTitulo("JAVA").size());
+    }
+
+    @Test
+    @DisplayName("busca sem resultado devolve lista vazia, não exceção")
+    void buscarPorTituloSemResultado() {
+        assertEquals(List.of(), biblioteca.acervo().buscarPorTitulo("inexistente"));
+    }
+}
